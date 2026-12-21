@@ -1,0 +1,167 @@
+.root {
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 13px;
+    -fx-text-fill: #1a1a1a;
+    -fx-background-color: #f3f3f3;
+}
+
+.bar {
+    -fx-background-color: #f3f3f3;
+    -fx-padding: 2 4 2 4;
+}
+
+.bar-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 4;
+    -fx-border-color: transparent;
+    -fx-padding: 3 8 3 6;
+    -fx-font-size: 13px;
+    -fx-text-fill: #1a1a1a;
+}
+
+.bar-item:hover, .bar-item:showing {
+    -fx-background-color: #e5e5e5;
+}
+
+.menu-button.bar-item > .arrow-button {
+    -fx-padding: 0;
+    -fx-pref-width: 0;
+    -fx-min-width: 0;
+    -fx-max-width: 0;
+}
+
+.menu-button.bar-item > .arrow-button > .arrow {
+    -fx-padding: 0;
+}
+
+.bar-label {
+    -fx-text-fill: #5d5d5d;
+    -fx-padding: 0 8 0 4;
+}
+
+.context-menu {
+    -fx-background-color: #f9f9f9;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6;
+    -fx-border-color: #d6d6d6;
+    -fx-border-radius: 6;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.18), 12, 0.12, 0, 4);
+}
+
+.menu-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 4;
+    -fx-padding: 7 28 7 12;
+}
+
+.menu-item .label {
+    -fx-text-fill: #1a1a1a;
+}
+
+.menu-item:focused {
+    -fx-background-color: #e8e8e8;
+}
+
+.menu-item:focused .label {
+    -fx-text-fill: #1a1a1a;
+}
+
+.menu-item:disabled .label {
+    -fx-text-fill: #8a8a8a;
+}
+
+.dialog-pane {
+    -fx-background-color: #f9f9f9;
+    -fx-border-color: #d6d6d6;
+    -fx-border-width: 1;
+    -fx-padding: 0;
+}
+
+.dialog-pane > .header-panel {
+    -fx-background-color: #f9f9f9;
+    -fx-padding: 16 20 8 20;
+}
+
+.dialog-pane > .header-panel > .label {
+    -fx-font-size: 16px;
+    -fx-font-weight: normal;
+    -fx-text-fill: #1a1a1a;
+}
+
+.dialog-pane > .content {
+    -fx-padding: 8 20 16 20;
+    -fx-text-fill: #1a1a1a;
+}
+
+.dialog-pane > .button-bar {
+    -fx-padding: 8 20 16 20;
+}
+
+.button {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 4;
+    -fx-border-color: #8a8a8a;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 6 16;
+    -fx-text-fill: #1a1a1a;
+}
+
+.button:hover {
+    -fx-background-color: #f2f2f2;
+}
+
+.button:pressed {
+    -fx-background-color: #e6e6e6;
+}
+
+.button:focused {
+    -fx-border-color: #0067c0;
+}
+
+.button:default {
+    -fx-background-color: #0067c0;
+    -fx-border-color: #0067c0;
+    -fx-text-fill: #ffffff;
+}
+
+.button:default:hover {
+    -fx-background-color: #1975c9;
+}
+
+.text-field, .combo-box-base {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 4;
+    -fx-border-color: #8a8a8a;
+    -fx-border-radius: 4;
+    -fx-padding: 5 8;
+}
+
+.text-field:focused, .combo-box-base:focused {
+    -fx-border-color: #0067c0;
+    -fx-border-width: 2;
+}
+
+.tree-view {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #d1d1d1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+}
+
+.tree-cell {
+    -fx-background-color: #ffffff;
+    -fx-padding: 4 6;
+    -fx-text-fill: #1a1a1a;
+}
+
+.tree-cell:filled:selected {
+    -fx-background-color: #e5f1fb;
+    -fx-text-fill: #1a1a1a;
+}
+
+.tree-cell:filled:selected:focused {
+    -fx-background-color: #d6ebfa;
+}

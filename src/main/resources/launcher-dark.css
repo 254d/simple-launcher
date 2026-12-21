@@ -1,0 +1,132 @@
+.root {
+    -fx-base: #2b2b2b;
+    -fx-background: #202020;
+    -fx-control-inner-background: #2b2b2b;
+    -fx-text-base-color: #f1f1f1;
+    -fx-text-background-color: #f1f1f1;
+    -fx-text-fill: #f1f1f1;
+    -fx-background-color: #202020;
+}
+
+.bar {
+    -fx-background-color: #202020;
+}
+
+.bar-item {
+    -fx-text-fill: #f1f1f1;
+}
+
+.bar-item:hover, .bar-item:showing {
+    -fx-background-color: #3a3a3a;
+}
+
+.bar-label {
+    -fx-text-fill: #b7b7b7;
+}
+
+.context-menu {
+    -fx-background-color: #2b2b2b;
+    -fx-border-color: #4a4a4a;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.55), 14, 0.12, 0, 4);
+}
+
+.menu-item .label {
+    -fx-text-fill: #f1f1f1;
+}
+
+.menu-item:focused {
+    -fx-background-color: #3b3b3b;
+}
+
+.menu-item:focused .label {
+    -fx-text-fill: #ffffff;
+}
+
+.menu-item:disabled .label {
+    -fx-text-fill: #888888;
+}
+
+.dialog-pane {
+    -fx-background-color: #252525;
+    -fx-border-color: #4a4a4a;
+}
+
+.dialog-pane > .header-panel {
+    -fx-background-color: #252525;
+}
+
+.dialog-pane > .header-panel > .label,
+.dialog-pane > .content {
+    -fx-text-fill: #f1f1f1;
+}
+
+.button {
+    -fx-background-color: #333333;
+    -fx-border-color: #666666;
+    -fx-text-fill: #f1f1f1;
+}
+
+.button:hover {
+    -fx-background-color: #3d3d3d;
+}
+
+.button:pressed {
+    -fx-background-color: #484848;
+}
+
+.button:focused {
+    -fx-border-color: #60cdff;
+}
+
+.button:default {
+    -fx-background-color: #0067c0;
+    -fx-border-color: #0067c0;
+    -fx-text-fill: #ffffff;
+}
+
+.button:default:hover {
+    -fx-background-color: #1975c9;
+}
+
+.text-field, .combo-box-base {
+    -fx-background-color: #2b2b2b;
+    -fx-border-color: #707070;
+    -fx-text-fill: #f1f1f1;
+    -fx-prompt-text-fill: #a0a0a0;
+}
+
+.text-field:focused, .combo-box-base:focused {
+    -fx-border-color: #60cdff;
+}
+
+.tree-view {
+    -fx-background-color: #252525;
+    -fx-border-color: #4a4a4a;
+}
+
+.tree-cell {
+    -fx-background-color: #252525;
+    -fx-text-fill: #f1f1f1;
+}
+
+.tree-cell:filled:selected {
+    -fx-background-color: #333f4a;
+    -fx-text-fill: #ffffff;
+}
+
+.tree-cell:filled:selected:focused {
+    -fx-background-color: #354e60;
+}
+
+.scroll-bar {
+    -fx-background-color: #252525;
+}
+
+.scroll-bar .thumb {
+    -fx-background-color: #5a5a5a;
+    -fx-background-radius: 6;
+}
+
+.scroll-bar .thumb:hover {
+    -fx-background-color: #737373;
+}
