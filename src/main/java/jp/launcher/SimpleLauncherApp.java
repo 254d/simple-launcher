@@ -144,7 +144,7 @@ public class SimpleLauncherApp extends Application {
         rebuildBar();
         stage.show();
         applyNativeTitleBarTheme(stage, darkTheme);
-        resizeBarWindow();
+        Platform.runLater(this::resizeBarWindow);
         installWindowGeometryPersistence();
     }
 
@@ -164,14 +164,26 @@ public class SimpleLauncherApp extends Application {
     private void resizeBarWindow() {
         if (stage == null || !stage.isShowing() || bar.getScene() == null)
             return;
-        if (ORIENTATION_VERTICAL.equals(orientationPreference))
-            return;
         bar.applyCss();
-        double width = bar.getWidth() > 0 ? bar.getWidth() : bar.getPrefWrapLength();
+        bar.layout();
+        if (ORIENTATION_VERTICAL.equals(orientationPreference)) {
+            double height = bar.getHeight();
+            if (height <= 0)
+                return;
+            double contentWidth = bar.prefWidth(height);
+            double windowInsets = stage.getWidth() - bar.getScene().getWidth();
+            double requiredWidth = Math.ceil(contentWidth + windowInsets);
+            if (Math.abs(stage.getWidth() - requiredWidth) > 1)
+                stage.setWidth(requiredWidth);
+            return;
+        }
+        double width = bar.getWidth();
+        if (width <= 0)
+            return;
         double contentHeight = bar.prefHeight(width);
         double windowInsets = stage.getHeight() - bar.getScene().getHeight();
-        double requiredHeight = contentHeight + windowInsets;
-        if (stage.getHeight() < requiredHeight)
+        double requiredHeight = Math.ceil(contentHeight + windowInsets);
+        if (Math.abs(stage.getHeight() - requiredHeight) > 1)
             stage.setHeight(requiredHeight);
     }
 
