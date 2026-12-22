@@ -54,6 +54,7 @@ public class SimpleLauncherApp extends Application {
     private static final String ORIENTATION_VERTICAL = "vertical";
     private static final DataFormat ENTRY_DRAG_FORMAT = new DataFormat("application/x-java-fx-launcher-entry");
     private final Entry root = new Entry(Entry.FOLDER, "root", null);
+    private final BookmarkTree bookmarkTree = new BookmarkTree(root);
     private final FlowPane bar = new FlowPane(2, 0);
     private final Map<String, Image> iconCache = new HashMap<>();
     private final Set<String> faviconRequests = new HashSet<>();
@@ -609,7 +610,7 @@ public class SimpleLauncherApp extends Application {
                 Entry source = draggedEntry != null
                         ? draggedEntry
                         : dragEntryFrom(db);
-                if (source != null && moveEntryToList(source, targetList))
+                if (source != null && bookmarkTree.moveToList(source, targetList))
                     ok = true;
             } else if (db.hasFiles()) {
                 addDroppedFiles(targetList, db.getFiles());
@@ -648,11 +649,11 @@ public class SimpleLauncherApp extends Application {
             if (source != null) {
                 double edge = n.getLayoutBounds().getWidth() * 0.25;
                 if (ev.getX() < edge) {
-                    ok = moveEntryBeforeOrAfter(source, folder, false);
+                    ok = bookmarkTree.moveBeforeOrAfter(source, folder, false);
                 } else if (ev.getX() > n.getLayoutBounds().getWidth() - edge) {
-                    ok = moveEntryBeforeOrAfter(source, folder, true);
+                    ok = bookmarkTree.moveBeforeOrAfter(source, folder, true);
                 } else {
-                    ok = moveEntryToList(source, folder.children);
+                    ok = bookmarkTree.moveToList(source, folder.children);
                 }
             } else if (db.hasFiles()) {
                 addDroppedFiles(folder.children, db.getFiles());
@@ -720,7 +721,7 @@ public class SimpleLauncherApp extends Application {
             if (title == null || title.isBlank())
                 return;
             Platform.runLater(() -> {
-                if (findParentList(entry) == null
+                if (bookmarkTree.findParentList(entry) == null
                         || !Objects.equals(entry.name, originalName)
                         || Objects.equals(entry.name, title))
                     return;
@@ -757,10 +758,10 @@ public class SimpleLauncherApp extends Application {
                     ? draggedEntry
                     : dragEntryFrom(db);
             boolean ok = false;
-            if (source != null && source != target && !isDescendant(source, target)) {
+            if (source != null && source != target && !bookmarkTree.isDescendant(source, target)) {
                 int targetIndex = parentList.indexOf(target);
                 if (targetIndex >= 0) {
-                    removeEntry(source);
+                    bookmarkTree.remove(source);
                     targetIndex = parentList.indexOf(target);
                     int insertIndex = ev.getX() < n.getLayoutBounds().getWidth() / 2
                             ? targetIndex
@@ -774,63 +775,6 @@ public class SimpleLauncherApp extends Application {
             if (ok)
                 changed();
         });
-    }
-
-    private boolean moveEntryToList(Entry source, List<Entry> targetList) {
-        if (source == null || targetList == null)
-            return false;
-        Entry owner = findListOwner(targetList);
-        if (owner == source || isDescendant(source, owner))
-            return false;
-        if (!removeEntry(source))
-            return false;
-        targetList.add(source);
-        return true;
-    }
-
-    private boolean removeEntry(Entry source) {
-        if (root.children.remove(source))
-            return true;
-        return removeEntry(root, source);
-    }
-
-    private boolean removeEntry(Entry parent, Entry source) {
-        if (parent.children.remove(source))
-            return true;
-        for (Entry child : parent.children) {
-            if (removeEntry(child, source))
-                return true;
-        }
-        return false;
-    }
-
-    private boolean isDescendant(Entry folder, Entry target) {
-        if (folder == target)
-            return true;
-        if (!folder.isFolder())
-            return false;
-        for (Entry child : folder.children) {
-            if (isDescendant(child, target))
-                return true;
-        }
-        return false;
-    }
-
-    private Entry findListOwner(List<Entry> targetList) {
-        if (root.children == targetList)
-            return root;
-        return findListOwner(root, targetList);
-    }
-
-    private Entry findListOwner(Entry parent, List<Entry> targetList) {
-        for (Entry child : parent.children) {
-            if (child.children == targetList)
-                return child;
-            Entry found = findListOwner(child, targetList);
-            if (found != null)
-                return found;
-        }
-        return null;
     }
 
     private void launch(Entry e) {
@@ -1142,7 +1086,7 @@ public class SimpleLauncherApp extends Application {
                 for (TreeItem<Entry> possibleParent : selected) {
                     Entry parentEntry = possibleParent.getValue();
                     if (parentEntry != entry && parentEntry.isFolder()
-                            && isDescendant(parentEntry, entry)) {
+                            && bookmarkTree.isDescendant(parentEntry, entry)) {
                         containedBySelectedFolder = true;
                         break;
                     }
@@ -1151,7 +1095,7 @@ public class SimpleLauncherApp extends Application {
                     toRemove.add(entry);
             }
             for (Entry entry : toRemove)
-                removeEntry(entry);
+                bookmarkTree.remove(entry);
             changed();
         });
         Button bUp = new Button("上へ");
@@ -1226,14 +1170,14 @@ public class SimpleLauncherApp extends Application {
             if (source != null && source != target) {
                 if (target.isFolder()) {
                     if (ev.getY() < cell.getHeight() * 0.25) {
-                        ok = moveEntryBeforeOrAfter(source, target, false);
+                        ok = bookmarkTree.moveBeforeOrAfter(source, target, false);
                     } else if (ev.getY() > cell.getHeight() * 0.75) {
-                        ok = moveEntryBeforeOrAfter(source, target, true);
+                        ok = bookmarkTree.moveBeforeOrAfter(source, target, true);
                     } else {
-                        ok = moveEntryToList(source, target.children);
+                        ok = bookmarkTree.moveToList(source, target.children);
                     }
                 } else {
-                    ok = moveEntryBeforeOrAfter(source, target, ev.getY() >= cell.getHeight() / 2);
+                    ok = bookmarkTree.moveBeforeOrAfter(source, target, ev.getY() >= cell.getHeight() / 2);
                 }
             }
             ev.setDropCompleted(ok);
@@ -1241,38 +1185,6 @@ public class SimpleLauncherApp extends Application {
             if (ok)
                 changed();
         });
-    }
-
-    private boolean moveEntryBeforeOrAfter(Entry source, Entry target, boolean after) {
-        if (isDescendant(source, target))
-            return false;
-        List<Entry> targetList = findParentList(target);
-        if (targetList == null)
-            return false;
-        if (!removeEntry(source))
-            return false;
-        int targetIndex = targetList.indexOf(target);
-        if (targetIndex < 0)
-            return false;
-        targetList.add(targetIndex + (after ? 1 : 0), source);
-        return true;
-    }
-
-    private List<Entry> findParentList(Entry target) {
-        if (root.children.contains(target))
-            return root.children;
-        return findParentList(root, target);
-    }
-
-    private List<Entry> findParentList(Entry parent, Entry target) {
-        for (Entry child : parent.children) {
-            if (child.children.contains(target))
-                return child.children;
-            List<Entry> found = findParentList(child, target);
-            if (found != null)
-                return found;
-        }
-        return null;
     }
 
     private List<Entry> parentList(TreeItem<Entry> s) {
