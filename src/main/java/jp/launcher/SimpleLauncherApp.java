@@ -22,9 +22,7 @@ import com.sun.jna.win32.StdCallLibrary;
 import com.sun.jna.win32.W32APIOptions;
 import javafx.application.Application;
 import javafx.application.Platform;
-import javafx.animation.PauseTransition;
 import javafx.embed.swing.SwingFXUtils;
-import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -38,7 +36,6 @@ import javafx.stage.FileChooser;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
-import javafx.util.Duration;
 import javax.swing.Icon;
 import javax.swing.filechooser.FileSystemView;
 
@@ -62,6 +59,7 @@ public class SimpleLauncherApp extends Application {
     private final Set<BookmarkManagerWindow> managerWindows = new LinkedHashSet<>();
     private Entry draggedEntry;
     private Stage stage;
+    private WindowGeometryController windowGeometry;
     private double windowDragOffsetX;
     private double windowDragOffsetY;
     private boolean draggingWindow;
@@ -73,7 +71,6 @@ public class SimpleLauncherApp extends Application {
     private String orientationPreference = ORIENTATION_HORIZONTAL;
     private String darkStylesheetUrl;
     private boolean darkTheme;
-    private PauseTransition geometrySaveDelay;
     /** Creates the launcher application. */
     public SimpleLauncherApp() {
     }
@@ -133,18 +130,21 @@ public class SimpleLauncherApp extends Application {
                 ORIENTATION_VERTICAL.equals(orientationPreference) ? defaultVerticalContentHeight() : 32);
         scene.getStylesheets().add(stylesheetUrl());
         stage.setScene(scene);
+        windowGeometry = new WindowGeometryController(stage, bar,
+                () -> ORIENTATION_VERTICAL.equals(orientationPreference),
+                this::saveWindowState);
         registerThemeScene(scene);
-        restoreWindowBounds(config);
-        bar.widthProperty().addListener((observable, oldWidth, newWidth) -> resizeBarWindow());
-        bar.heightProperty().addListener((observable, oldHeight, newHeight) -> resizeBarWindow());
+        windowGeometry.restore(config);
+        bar.widthProperty().addListener((observable, oldWidth, newWidth) -> windowGeometry.resizeToContent());
+        bar.heightProperty().addListener((observable, oldHeight, newHeight) -> windowGeometry.resizeToContent());
         stage.setTitle("SimpleLauncher");
         stage.setAlwaysOnTop(true);
         refreshTheme();
         rebuildBar();
         stage.show();
         applyNativeTitleBarTheme(stage, darkTheme);
-        Platform.runLater(this::resizeBarWindow);
-        installWindowGeometryPersistence();
+        Platform.runLater(windowGeometry::resizeToContent);
+        windowGeometry.installPersistence();
     }
 
     private void rebuildBar() {
@@ -157,90 +157,8 @@ public class SimpleLauncherApp extends Application {
         //         : lead);
         for (Entry e : root.children)
             bar.getChildren().add(barNode(e, root.children));
-        resizeBarWindow();
-    }
-
-    private void resizeBarWindow() {
-        if (stage == null || !stage.isShowing() || bar.getScene() == null)
-            return;
-        bar.applyCss();
-        bar.layout();
-        if (ORIENTATION_VERTICAL.equals(orientationPreference)) {
-            double height = bar.getHeight();
-            if (height <= 0)
-                return;
-            double contentWidth = bar.prefWidth(height);
-            double windowInsets = stage.getWidth() - bar.getScene().getWidth();
-            double requiredWidth = Math.ceil(contentWidth + windowInsets);
-            if (Math.abs(stage.getWidth() - requiredWidth) > 1)
-                stage.setWidth(requiredWidth);
-            return;
-        }
-        double width = bar.getWidth();
-        if (width <= 0)
-            return;
-        double contentHeight = bar.prefHeight(width);
-        double windowInsets = stage.getHeight() - bar.getScene().getHeight();
-        double requiredHeight = Math.ceil(contentHeight + windowInsets);
-        if (Math.abs(stage.getHeight() - requiredHeight) > 1)
-            stage.setHeight(requiredHeight);
-    }
-
-    private void restoreWindowBounds(Config config) {
-        double maxWidth = Screen.getScreens().stream()
-                .mapToDouble(screen -> screen.getVisualBounds().getWidth()).max().orElse(900);
-        double maxHeight = Screen.getScreens().stream()
-                .mapToDouble(screen -> screen.getVisualBounds().getHeight()).max().orElse(600);
-        boolean hasWidth = config.windowWidth != null && Double.isFinite(config.windowWidth);
-        boolean hasHeight = config.windowHeight != null && Double.isFinite(config.windowHeight);
-        boolean vertical = ORIENTATION_VERTICAL.equals(orientationPreference);
-        double defaultWidth = vertical ? 240 : 900;
-        double minWidth = vertical ? 1 : 240;
-        double width = hasWidth ? Math.max(minWidth, Math.min(config.windowWidth, maxWidth)) : defaultWidth;
-        double height = hasHeight
-                ? Math.max(50, Math.min(config.windowHeight, maxHeight))
-                : Math.max(50, stage.getHeight());
-        stage.setWidth(width);
-        if (hasHeight)
-            stage.setHeight(height);
-
-        if (config.windowX != null && config.windowY != null
-                && Double.isFinite(config.windowX) && Double.isFinite(config.windowY)
-                && isWindowPositionVisible(config.windowX, config.windowY, width, height)) {
-            stage.setX(config.windowX);
-            stage.setY(config.windowY);
-        } else {
-            stage.centerOnScreen();
-        }
-    }
-
-    private boolean isWindowPositionVisible(double x, double y, double width, double height) {
-        for (Screen screen : Screen.getScreens()) {
-            Rectangle2D bounds = screen.getVisualBounds();
-            double visibleWidth = Math.min(x + width, bounds.getMaxX()) - Math.max(x, bounds.getMinX());
-            double visibleHeight = Math.min(y + height, bounds.getMaxY()) - Math.max(y, bounds.getMinY());
-            if (visibleWidth >= Math.min(120, width) && visibleHeight >= Math.min(40, height))
-                return true;
-        }
-        return false;
-    }
-
-    private void installWindowGeometryPersistence() {
-        geometrySaveDelay = new PauseTransition(Duration.millis(400));
-        geometrySaveDelay.setOnFinished(event -> saveWindowState());
-        stage.xProperty().addListener((observable, oldValue, newValue) -> scheduleWindowStateSave());
-        stage.yProperty().addListener((observable, oldValue, newValue) -> scheduleWindowStateSave());
-        stage.widthProperty().addListener((observable, oldValue, newValue) -> scheduleWindowStateSave());
-        stage.heightProperty().addListener((observable, oldValue, newValue) -> scheduleWindowStateSave());
-        stage.setOnCloseRequest(event -> {
-            geometrySaveDelay.stop();
-            saveWindowState();
-        });
-    }
-
-    private void scheduleWindowStateSave() {
-        if (geometrySaveDelay != null && stage != null && stage.isShowing())
-            geometrySaveDelay.playFromStart();
+        if (windowGeometry != null)
+            windowGeometry.resizeToContent();
     }
 
     private void saveWindowState() {
@@ -384,7 +302,7 @@ public class SimpleLauncherApp extends Application {
             } else {
                 rebuildBar();
             }
-            resizeBarWindow();
+            windowGeometry.resizeToContent();
         }
 
         try {
