@@ -52,13 +52,14 @@ public class SimpleLauncherApp extends Application {
     private static final String THEME_DARK = "dark";
     private static final String ORIENTATION_HORIZONTAL = "horizontal";
     private static final String ORIENTATION_VERTICAL = "vertical";
-    private static final DataFormat ENTRY_DRAG_FORMAT = new DataFormat("application/x-java-fx-launcher-entry");
+    static final DataFormat ENTRY_DRAG_FORMAT = new DataFormat("application/x-java-fx-launcher-entry");
     private final Entry root = new Entry(Entry.FOLDER, "root", null);
     private final BookmarkTree bookmarkTree = new BookmarkTree(root);
     private final FlowPane bar = new FlowPane(2, 0);
     private final Map<String, Image> iconCache = new HashMap<>();
     private final Set<String> faviconRequests = new HashSet<>();
     private final Map<String, Entry> dragEntries = new HashMap<>();
+    private final Set<BookmarkManagerWindow> managerWindows = new LinkedHashSet<>();
     private Entry draggedEntry;
     private Stage stage;
     private double windowDragOffsetX;
@@ -73,9 +74,6 @@ public class SimpleLauncherApp extends Application {
     private String darkStylesheetUrl;
     private boolean darkTheme;
     private PauseTransition geometrySaveDelay;
-    private Runnable onModelChanged = () -> {
-    };
-
     /** Creates the launcher application. */
     public SimpleLauncherApp() {
     }
@@ -911,7 +909,8 @@ public class SimpleLauncherApp extends Application {
             alert("保存失敗: " + e.getMessage());
         }
         rebuildBar();
-        onModelChanged.run();
+        for (BookmarkManagerWindow managerWindow : managerWindows)
+            managerWindow.refresh();
     }
 
     private void saveTo(java.nio.file.Path p) throws Exception {
@@ -1020,215 +1019,93 @@ public class SimpleLauncherApp extends Application {
         });
     }
 
-    // ---- 管理ダイアログ ----
     private void openManager() {
-        Stage st = new Stage();
-        st.initOwner(stage);
-        st.setTitle("管理");
-        TreeView<Entry> tv = new TreeView<>();
-        tv.setShowRoot(false);
-        tv.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
-        tv.setCellFactory(x -> new TreeCell<>() {
-            @Override
-            protected void updateItem(Entry e, boolean empty) {
-                super.updateItem(e, empty);
-                if (empty || e == null) {
-                    setText(null);
-                    setOnDragDetected(null);
-                    setOnDragOver(null);
-                    setOnDragDropped(null);
-                    return;
-                }
-                setText(e.isFolder() ? "\uD83D\uDCC1 " + e.name : e.name + "   [" + e.target + "]");
-                installBookmarkDrag(this, e);
-                installManagerDrop(this, tv, e);
-            }
-        });
-        Runnable refresh = () -> tv.setRoot(buildTree(root));
-        refresh.run();
-        onModelChanged = refresh;
-        st.setOnHidden(ev -> {
-            themeScenes.remove(st.getScene());
-            onModelChanged = () -> {
-            };
-        });
-
-        Button bNew = new Button("新規フォルダ");
-        bNew.setOnAction(a -> {
-            TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-            newFolder(s != null && s.getValue().isFolder() ? s.getValue().children : root.children);
-        });
-        Button bRen = new Button("名前変更");
-        bRen.setOnAction(a -> {
-            TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-            if (s != null)
-                renameEntry(s.getValue());
-        });
-        Button bTarget = new Button("パス/URL変更…");
-        bTarget.setDisable(true);
-        bTarget.setOnAction(a -> {
-            TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-            if (s != null)
-                editTarget(s.getValue());
-        });
-        tv.getSelectionModel().selectedItemProperty().addListener((observable, oldItem, newItem) ->
-                bTarget.setDisable(newItem == null
-                        || (!Entry.FILE.equals(newItem.getValue().type) && !Entry.URL.equals(newItem.getValue().type))));
-        Button bDel = new Button("削除");
-        bDel.setOnAction(a -> {
-            java.util.List<TreeItem<Entry>> selected = new ArrayList<>(tv.getSelectionModel().getSelectedItems());
-            if (selected.isEmpty())
-                return;
-            java.util.List<Entry> toRemove = new ArrayList<>();
-            for (TreeItem<Entry> item : selected) {
-                Entry entry = item.getValue();
-                boolean containedBySelectedFolder = false;
-                for (TreeItem<Entry> possibleParent : selected) {
-                    Entry parentEntry = possibleParent.getValue();
-                    if (parentEntry != entry && parentEntry.isFolder()
-                            && bookmarkTree.isDescendant(parentEntry, entry)) {
-                        containedBySelectedFolder = true;
-                        break;
+        BookmarkManagerWindow managerWindow = new BookmarkManagerWindow(root, bookmarkTree, stage,
+                new BookmarkManagerWindow.Actions() {
+                    @Override
+                    public void changed() {
+                        SimpleLauncherApp.this.changed();
                     }
-                }
-                if (!containedBySelectedFolder)
-                    toRemove.add(entry);
-            }
-            for (Entry entry : toRemove)
-                bookmarkTree.remove(entry);
-            changed();
-        });
-        Button bUp = new Button("上へ");
-        bUp.setOnAction(a -> move(tv, -1));
-        Button bDown = new Button("下へ");
-        bDown.setOnAction(a -> move(tv, 1));
-        Button bMove = new Button("フォルダへ移動…");
-        bMove.setOnAction(a -> moveToFolder(tv));
-        Button bExp = new Button("JSON書き出し…");
-        bExp.setOnAction(a -> {
-            FileChooser fc = new FileChooser();
-            fc.setInitialFileName("config.json");
-            File f = fc.showSaveDialog(st);
-            if (f != null)
-                try {
-                    saveTo(f.toPath());
-                } catch (Exception e) {
-                    alert(e.getMessage());
-                }
-        });
-        Button bImp = new Button("JSON読み込み…");
-        bImp.setOnAction(a -> {
-            File f = new FileChooser().showOpenDialog(st);
-            if (f == null)
-                return;
-            try {
-                root.children = Config.load(f.toPath()).items;
-                changed();
-                installBarDrop();
-            } catch (Exception e) {
-                alert("読み込み失敗: " + e.getMessage());
-            }
-        });
 
-        HBox row1 = new HBox(6, bNew, bRen, bTarget, bDel, bUp, bDown, bMove);
-        HBox row2 = new HBox(6, bExp, bImp);
-        VBox box = new VBox(8, row1, tv, row2);
-        box.setPadding(new javafx.geometry.Insets(10));
-        VBox.setVgrow(tv, Priority.ALWAYS);
-        Scene managerScene = new Scene(box, 680, 460);
-        managerScene.getStylesheets().add(stylesheetUrl());
-        st.setScene(managerScene);
-        registerThemeScene(managerScene);
-        st.show();
-        applyNativeTitleBarTheme(st, darkTheme);
+                    @Override
+                    public void newFolder(List<Entry> parent) {
+                        SimpleLauncherApp.this.newFolder(parent);
+                    }
+
+                    @Override
+                    public void renameEntry(Entry entry) {
+                        SimpleLauncherApp.this.renameEntry(entry);
+                    }
+
+                    @Override
+                    public void editTarget(Entry entry) {
+                        SimpleLauncherApp.this.editTarget(entry);
+                    }
+
+                    @Override
+                    public void installBookmarkDrag(Node node, Entry entry) {
+                        SimpleLauncherApp.this.installBookmarkDrag(node, entry);
+                    }
+
+                    @Override
+                    public Entry draggedEntry() {
+                        return SimpleLauncherApp.this.draggedEntry;
+                    }
+
+                    @Override
+                    public Entry dragEntryFrom(Dragboard dragboard) {
+                        return SimpleLauncherApp.this.dragEntryFrom(dragboard);
+                    }
+
+                    @Override
+                    public void saveTo(java.nio.file.Path path) throws Exception {
+                        SimpleLauncherApp.this.saveTo(path);
+                    }
+
+                    @Override
+                    public void replaceEntries(List<Entry> entries) {
+                        root.children = entries;
+                        installBarDrop();
+                        SimpleLauncherApp.this.changed();
+                    }
+
+                    @Override
+                    public void alert(String message) {
+                        SimpleLauncherApp.this.alert(message);
+                    }
+
+                    @Override
+                    public void keepDialogOnTop(Dialog<?> dialog) {
+                        SimpleLauncherApp.this.keepDialogOnTop(dialog);
+                    }
+
+                    @Override
+                    public String stylesheetUrl() {
+                        return SimpleLauncherApp.this.stylesheetUrl();
+                    }
+
+                    @Override
+                    public void registerThemeScene(Scene scene) {
+                        SimpleLauncherApp.this.registerThemeScene(scene);
+                    }
+
+                    @Override
+                    public void managerClosed(Scene scene) {
+                        themeScenes.remove(scene);
+                        managerWindows.removeIf(window -> window.scene() == scene);
+                    }
+
+                    @Override
+                    public void applyNativeTitleBarTheme(Stage managerStage) {
+                        SimpleLauncherApp.this.applyNativeTitleBarTheme(managerStage, darkTheme);
+                    }
+                });
+        managerWindows.add(managerWindow);
+        managerWindow.show();
     }
 
     private void installBarDrop() {
         installDrop(bar, root.children);
-    }
-
-    private TreeItem<Entry> buildTree(Entry e) {
-        TreeItem<Entry> t = new TreeItem<>(e);
-        t.setExpanded(true);
-        for (Entry c : e.children)
-            t.getChildren().add(buildTree(c));
-        return t;
-    }
-
-    private void installManagerDrop(TreeCell<Entry> cell, TreeView<Entry> tv, Entry target) {
-        cell.setOnDragOver(ev -> {
-            if (ev.getDragboard().hasContent(ENTRY_DRAG_FORMAT))
-                ev.acceptTransferModes(TransferMode.MOVE);
-            ev.consume();
-        });
-        cell.setOnDragDropped(ev -> {
-            Dragboard db = ev.getDragboard();
-            Entry source = draggedEntry != null
-                    ? draggedEntry
-                    : dragEntryFrom(db);
-            boolean ok = false;
-            if (source != null && source != target) {
-                if (target.isFolder()) {
-                    if (ev.getY() < cell.getHeight() * 0.25) {
-                        ok = bookmarkTree.moveBeforeOrAfter(source, target, false);
-                    } else if (ev.getY() > cell.getHeight() * 0.75) {
-                        ok = bookmarkTree.moveBeforeOrAfter(source, target, true);
-                    } else {
-                        ok = bookmarkTree.moveToList(source, target.children);
-                    }
-                } else {
-                    ok = bookmarkTree.moveBeforeOrAfter(source, target, ev.getY() >= cell.getHeight() / 2);
-                }
-            }
-            ev.setDropCompleted(ok);
-            ev.consume();
-            if (ok)
-                changed();
-        });
-    }
-
-    private List<Entry> parentList(TreeItem<Entry> s) {
-        return s.getParent().getValue().children;
-    }
-
-    private void move(TreeView<Entry> tv, int delta) {
-        TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-        if (s == null)
-            return;
-        List<Entry> list = parentList(s);
-        int i = list.indexOf(s.getValue()), j = i + delta;
-        if (j < 0 || j >= list.size())
-            return;
-        Collections.swap(list, i, j);
-        changed();
-    }
-
-    private void moveToFolder(TreeView<Entry> tv) {
-        TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-        if (s == null)
-            return;
-        Map<String, List<Entry>> dest = new LinkedHashMap<>();
-        dest.put("(トップ)", root.children);
-        collectFolders(root, "", dest, s.getValue());
-        ChoiceDialog<String> d = new ChoiceDialog<>("(トップ)", dest.keySet());
-        d.setHeaderText("移動先");
-        keepDialogOnTop(d);
-        d.showAndWait().ifPresent(k -> {
-            List<Entry> to = dest.get(k);
-            parentList(s).remove(s.getValue());
-            to.add(s.getValue());
-            changed();
-        });
-    }
-
-    private void collectFolders(Entry e, String prefix, Map<String, List<Entry>> out, Entry exclude) {
-        for (Entry c : e.children) {
-            if (!c.isFolder() || c == exclude)
-                continue;
-            String path = prefix + "/" + c.name;
-            out.put(path, c.children);
-            collectFolders(c, path, out, exclude);
-        }
     }
 
     /**
