@@ -30,6 +30,8 @@ public class Config {
     public String theme = "system";
     /** Layout orientation: {@code horizontal} or {@code vertical}. */
     public String orientation = "horizontal";
+    /** Whether the launcher window stays above other windows. */
+    public boolean alwaysOnTop = true;
     /**
      * Saved horizontal position of the launcher window, or {@code null} if unset.
      */

@@ -47,6 +47,7 @@ import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.CustomMenuItem;
 import javafx.scene.control.Dialog;
@@ -107,6 +108,7 @@ public class SimpleLauncherApp extends Application {
     private final Set<DialogPane> themeDialogPanes = new LinkedHashSet<>();
     private String themePreference = THEME_SYSTEM;
     private String orientationPreference = ORIENTATION_HORIZONTAL;
+    private boolean alwaysOnTopPreference = true;
     private String darkStylesheetUrl;
     private boolean darkTheme;
 
@@ -130,6 +132,7 @@ public class SimpleLauncherApp extends Application {
             root.children = config.items;
             themePreference = normalizeTheme(config.theme);
             orientationPreference = normalizeOrientation(config.orientation);
+            alwaysOnTopPreference = config.alwaysOnTop;
         } catch (Exception e) {
             alert("設定ファイルを読み込めません: " + e.getMessage());
         }
@@ -180,7 +183,7 @@ public class SimpleLauncherApp extends Application {
         bar.widthProperty().addListener((observable, oldWidth, newWidth) -> windowGeometry.resizeToContent());
         bar.heightProperty().addListener((observable, oldHeight, newHeight) -> windowGeometry.resizeToContent());
         stage.setTitle("SimpleLauncher");
-        stage.setAlwaysOnTop(true);
+        stage.setAlwaysOnTop(alwaysOnTopPreference);
         refreshTheme();
         rebuildBar();
         stage.show();
@@ -312,9 +315,12 @@ public class SimpleLauncherApp extends Application {
         mng.setOnAction(a -> openManager());
         MenuItem nf = new MenuItem("新しいフォルダ…");
         nf.setOnAction(a -> newFolder(root.children));
+        CheckMenuItem alwaysOnTop = new CheckMenuItem("常に前面表示");
+        alwaysOnTop.setSelected(alwaysOnTopPreference);
+        alwaysOnTop.setOnAction(event -> setAlwaysOnTopPreference(alwaysOnTop.isSelected()));
         MenuItem close = new MenuItem("閉じる");
         close.setOnAction(a -> stage.close());
-        rootContextMenu = new ContextMenu(nf, themeMenu(), orientationMenu(), mng,
+        rootContextMenu = new ContextMenu(nf, themeMenu(), orientationMenu(), alwaysOnTop, mng,
                 new SeparatorMenuItem(), close);
         return rootContextMenu;
     }
@@ -409,6 +415,16 @@ public class SimpleLauncherApp extends Application {
             saveTo(Config.DEFAULT_PATH);
         } catch (Exception e) {
             alert("テーマ設定を保存できません: " + e.getMessage());
+        }
+    }
+
+    private void setAlwaysOnTopPreference(boolean alwaysOnTop) {
+        alwaysOnTopPreference = alwaysOnTop;
+        stage.setAlwaysOnTop(alwaysOnTop);
+        try {
+            saveTo(Config.DEFAULT_PATH);
+        } catch (Exception e) {
+            alert("前面表示設定を保存できません: " + e.getMessage());
         }
     }
 
@@ -912,6 +928,7 @@ public class SimpleLauncherApp extends Application {
         c.items = root.children;
         c.theme = themePreference;
         c.orientation = orientationPreference;
+        c.alwaysOnTop = alwaysOnTopPreference;
         if (stage != null && stage.isShowing()) {
             c.windowX = stage.getX();
             c.windowY = stage.getY();
@@ -1009,7 +1026,7 @@ public class SimpleLauncherApp extends Application {
         dialog.setOnHidden(event -> {
             themeDialogPanes.remove(dialog.getDialogPane());
             if (stage != null && stage.isShowing())
-                stage.setAlwaysOnTop(true);
+                stage.setAlwaysOnTop(alwaysOnTopPreference);
         });
     }
 
