@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>jp.launcher</groupId>
   <artifactId>launcher</artifactId>
-  <version>0.0.2</version>
+  <version>0.0.3</version>
     <organization>
     <name>254d</name>
     <url>https://github.com/254d/</url>
