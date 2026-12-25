@@ -33,6 +33,7 @@ import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.platform.win32.User32;
 import com.sun.jna.platform.win32.WinDef.HWND;
+import com.sun.jna.platform.win32.WinUser;
 import com.sun.jna.win32.StdCallLibrary;
 import com.sun.jna.win32.W32APIOptions;
 
@@ -64,6 +65,7 @@ import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.DataFormat;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.Region;
@@ -77,6 +79,8 @@ import javafx.stage.StageStyle;
  * bookmarks.
  */
 public class SimpleLauncherApp extends Application {
+    private static final int WS_EX_TOOLWINDOW = 0x00000080;
+    private static final int WS_EX_APPWINDOW = 0x00040000;
     private static final String THEME_SYSTEM = "system";
     private static final String THEME_LIGHT = "light";
     private static final String THEME_DARK = "dark";
@@ -118,7 +122,7 @@ public class SimpleLauncherApp extends Application {
     @Override
     public void start(Stage stage) {
         this.stage = stage;
-        stage.initStyle(StageStyle.UTILITY);
+        stage.initStyle(StageStyle.UNDECORATED);
         Config config = new Config();
         try {
             config = Config.load(Config.DEFAULT_PATH);
@@ -142,7 +146,9 @@ public class SimpleLauncherApp extends Application {
                 showContextMenu(barMenu(), bar, e);
         });
         bar.setOnMousePressed(e -> {
-            draggingWindow = e.getButton() == MouseButton.PRIMARY && e.getTarget() == bar;
+            draggingWindow = e.getButton() == MouseButton.PRIMARY
+                    && e.getTarget() == bar
+                    && !isWindowResizeEdge(e);
             if (draggingWindow) {
                 hideActiveContextMenu();
                 windowDragOffsetX = e.getScreenX() - stage.getX();
@@ -167,6 +173,7 @@ public class SimpleLauncherApp extends Application {
         windowGeometry = new WindowGeometryController(stage, bar,
                 () -> ORIENTATION_VERTICAL.equals(orientationPreference),
                 this::saveWindowState);
+        windowGeometry.installResizing(scene);
         registerThemeScene(scene);
         windowGeometry.restore(config);
         bar.widthProperty().addListener((observable, oldWidth, newWidth) -> windowGeometry.resizeToContent());
@@ -176,9 +183,18 @@ public class SimpleLauncherApp extends Application {
         refreshTheme();
         rebuildBar();
         stage.show();
+        Platform.runLater(() -> hideFromTaskbar(stage));
         applyNativeTitleBarTheme(stage, darkTheme);
         Platform.runLater(windowGeometry::resizeToContent);
         windowGeometry.installPersistence();
+    }
+
+    private boolean isWindowResizeEdge(MouseEvent event) {
+        double border = 8;
+        return event.getScreenX() <= stage.getX() + border
+                || event.getScreenX() >= stage.getX() + stage.getWidth() - border
+                || event.getScreenY() <= stage.getY() + border
+                || event.getScreenY() >= stage.getY() + stage.getHeight() - border;
     }
 
     private void rebuildBar() {
@@ -256,6 +272,32 @@ public class SimpleLauncherApp extends Application {
         }
     }
 
+    private void hideFromTaskbar(Stage nativeStage) {
+        if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows")
+                || !nativeStage.isShowing())
+            return;
+
+        HWND hwnd = User32.INSTANCE.FindWindow(null, nativeStage.getTitle());
+        if (hwnd == null) {
+            System.err.println("Could not find window handle for taskbar style: " + nativeStage.getTitle());
+            return;
+        }
+
+        int extendedStyle = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE);
+        int updatedStyle = (extendedStyle & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW;
+        if (updatedStyle != extendedStyle)
+            User32.INSTANCE.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, updatedStyle);
+
+        boolean refreshed = User32.INSTANCE.SetWindowPos(hwnd, null, 0, 0, 0, 0,
+                WinUser.SWP_NOMOVE | WinUser.SWP_NOSIZE | WinUser.SWP_NOZORDER
+                        | WinUser.SWP_FRAMECHANGED);
+        int actualStyle = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE);
+        if (!refreshed || (actualStyle & WS_EX_TOOLWINDOW) == 0 || (actualStyle & WS_EX_APPWINDOW) != 0) {
+            System.err.println("Could not apply taskbar-hidden window style (extended style: 0x"
+                    + Integer.toHexString(actualStyle) + ")");
+        }
+    }
+
     private interface DwmApi extends StdCallLibrary {
         DwmApi INSTANCE = Native.load("dwmapi", DwmApi.class, W32APIOptions.DEFAULT_OPTIONS);
 
@@ -314,6 +356,8 @@ public class SimpleLauncherApp extends Application {
     private void setOrientationPreference(String orientation) {
         orientationPreference = normalizeOrientation(orientation);
         boolean vertical = ORIENTATION_VERTICAL.equals(orientationPreference);
+        if (windowGeometry != null)
+            windowGeometry.resetManualDimensions();
         bar.setOrientation(vertical
                 ? javafx.geometry.Orientation.VERTICAL
                 : javafx.geometry.Orientation.HORIZONTAL);
