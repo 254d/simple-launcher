@@ -516,6 +516,7 @@ public class SimpleLauncherApp extends Application {
         if (e.isFolder()) {
             boolean vertical = ORIENTATION_VERTICAL.equals(orientationPreference);
             MenuButton mb = new MenuButton(e.name, graphic(e));
+            mb.setMnemonicParsing(false);
             mb.setAccessibleText(e.name);
             mb.getItems().setAll(buildMenu(e.children));
             if (mb.getItems().isEmpty())
@@ -531,6 +532,7 @@ public class SimpleLauncherApp extends Application {
         }
         boolean vertical = ORIENTATION_VERTICAL.equals(orientationPreference);
         Button b = new Button(e.name, graphic(e));
+        b.setMnemonicParsing(false);
         b.setAccessibleText(e.name);
         b.setOnAction(a -> launch(e));
         ContextMenu contextMenu = new ContextMenu(editTarget, ren, del, mng);
