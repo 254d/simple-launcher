@@ -56,6 +56,7 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.image.Image;
@@ -311,7 +312,10 @@ public class SimpleLauncherApp extends Application {
         mng.setOnAction(a -> openManager());
         MenuItem nf = new MenuItem("新しいフォルダ…");
         nf.setOnAction(a -> newFolder(root.children));
-        rootContextMenu = new ContextMenu(nf, themeMenu(), orientationMenu(), mng);
+        MenuItem close = new MenuItem("閉じる");
+        close.setOnAction(a -> stage.close());
+        rootContextMenu = new ContextMenu(nf, themeMenu(), orientationMenu(), mng,
+                new SeparatorMenuItem(), close);
         return rootContextMenu;
     }
 
