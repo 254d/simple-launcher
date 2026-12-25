@@ -7,12 +7,27 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.*;
-import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import javax.swing.Icon;
+import javax.swing.filechooser.FileSystemView;
+
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
@@ -20,27 +35,42 @@ import com.sun.jna.platform.win32.User32;
 import com.sun.jna.platform.win32.WinDef.HWND;
 import com.sun.jna.win32.StdCallLibrary;
 import com.sun.jna.win32.W32APIOptions;
+
 import javafx.application.Application;
 import javafx.application.Platform;
-import javafx.animation.PauseTransition;
 import javafx.embed.swing.SwingFXUtils;
-import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.Scene;
-import javafx.scene.control.*;
-import javafx.scene.image.*;
-import javafx.scene.input.*;
-import javafx.scene.layout.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.CustomMenuItem;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.DialogPane;
+import javafx.scene.control.Label;
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.RadioMenuItem;
+import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.WritableImage;
+import javafx.scene.input.ContextMenuEvent;
+import javafx.scene.input.DataFormat;
+import javafx.scene.input.Dragboard;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.TransferMode;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
-import javafx.stage.FileChooser;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
-import javafx.util.Duration;
-import javax.swing.Icon;
-import javax.swing.filechooser.FileSystemView;
 
 /**
  * JavaFX application that displays and manages a bar of file, URL, and folder
@@ -52,14 +82,17 @@ public class SimpleLauncherApp extends Application {
     private static final String THEME_DARK = "dark";
     private static final String ORIENTATION_HORIZONTAL = "horizontal";
     private static final String ORIENTATION_VERTICAL = "vertical";
-    private static final DataFormat ENTRY_DRAG_FORMAT = new DataFormat("application/x-java-fx-launcher-entry");
+    static final DataFormat ENTRY_DRAG_FORMAT = new DataFormat("application/x-java-fx-launcher-entry");
     private final Entry root = new Entry(Entry.FOLDER, "root", null);
+    private final BookmarkTree bookmarkTree = new BookmarkTree(root);
     private final FlowPane bar = new FlowPane(2, 0);
     private final Map<String, Image> iconCache = new HashMap<>();
     private final Set<String> faviconRequests = new HashSet<>();
     private final Map<String, Entry> dragEntries = new HashMap<>();
+    private final Set<BookmarkManagerWindow> managerWindows = new LinkedHashSet<>();
     private Entry draggedEntry;
     private Stage stage;
+    private WindowGeometryController windowGeometry;
     private double windowDragOffsetX;
     private double windowDragOffsetY;
     private boolean draggingWindow;
@@ -71,9 +104,6 @@ public class SimpleLauncherApp extends Application {
     private String orientationPreference = ORIENTATION_HORIZONTAL;
     private String darkStylesheetUrl;
     private boolean darkTheme;
-    private PauseTransition geometrySaveDelay;
-    private Runnable onModelChanged = () -> {
-    };
 
     /** Creates the launcher application. */
     public SimpleLauncherApp() {
@@ -134,114 +164,29 @@ public class SimpleLauncherApp extends Application {
                 ORIENTATION_VERTICAL.equals(orientationPreference) ? defaultVerticalContentHeight() : 32);
         scene.getStylesheets().add(stylesheetUrl());
         stage.setScene(scene);
+        windowGeometry = new WindowGeometryController(stage, bar,
+                () -> ORIENTATION_VERTICAL.equals(orientationPreference),
+                this::saveWindowState);
         registerThemeScene(scene);
-        restoreWindowBounds(config);
-        bar.widthProperty().addListener((observable, oldWidth, newWidth) -> resizeBarWindow());
-        bar.heightProperty().addListener((observable, oldHeight, newHeight) -> resizeBarWindow());
+        windowGeometry.restore(config);
+        bar.widthProperty().addListener((observable, oldWidth, newWidth) -> windowGeometry.resizeToContent());
+        bar.heightProperty().addListener((observable, oldHeight, newHeight) -> windowGeometry.resizeToContent());
         stage.setTitle("SimpleLauncher");
         stage.setAlwaysOnTop(true);
         refreshTheme();
         rebuildBar();
         stage.show();
         applyNativeTitleBarTheme(stage, darkTheme);
-        Platform.runLater(this::resizeBarWindow);
-        installWindowGeometryPersistence();
+        Platform.runLater(windowGeometry::resizeToContent);
+        windowGeometry.installPersistence();
     }
 
     private void rebuildBar() {
         bar.getChildren().clear();
-        // Label lead = new Label("リンク");
-        // lead.getStyleClass().add("bar-label");
-        // lead.setOnContextMenuRequested(e -> showContextMenu(barMenu(), lead, e));
-        // bar.getChildren().add(ORIENTATION_VERTICAL.equals(orientationPreference)
-        //         ? rotatedControl(lead)
-        //         : lead);
         for (Entry e : root.children)
             bar.getChildren().add(barNode(e, root.children));
-        resizeBarWindow();
-    }
-
-    private void resizeBarWindow() {
-        if (stage == null || !stage.isShowing() || bar.getScene() == null)
-            return;
-        bar.applyCss();
-        bar.layout();
-        if (ORIENTATION_VERTICAL.equals(orientationPreference)) {
-            double height = bar.getHeight();
-            if (height <= 0)
-                return;
-            double contentWidth = bar.prefWidth(height);
-            double windowInsets = stage.getWidth() - bar.getScene().getWidth();
-            double requiredWidth = Math.ceil(contentWidth + windowInsets);
-            if (Math.abs(stage.getWidth() - requiredWidth) > 1)
-                stage.setWidth(requiredWidth);
-            return;
-        }
-        double width = bar.getWidth();
-        if (width <= 0)
-            return;
-        double contentHeight = bar.prefHeight(width);
-        double windowInsets = stage.getHeight() - bar.getScene().getHeight();
-        double requiredHeight = Math.ceil(contentHeight + windowInsets);
-        if (Math.abs(stage.getHeight() - requiredHeight) > 1)
-            stage.setHeight(requiredHeight);
-    }
-
-    private void restoreWindowBounds(Config config) {
-        double maxWidth = Screen.getScreens().stream()
-                .mapToDouble(screen -> screen.getVisualBounds().getWidth()).max().orElse(900);
-        double maxHeight = Screen.getScreens().stream()
-                .mapToDouble(screen -> screen.getVisualBounds().getHeight()).max().orElse(600);
-        boolean hasWidth = config.windowWidth != null && Double.isFinite(config.windowWidth);
-        boolean hasHeight = config.windowHeight != null && Double.isFinite(config.windowHeight);
-        boolean vertical = ORIENTATION_VERTICAL.equals(orientationPreference);
-        double defaultWidth = vertical ? 240 : 900;
-        double minWidth = vertical ? 1 : 240;
-        double width = hasWidth ? Math.max(minWidth, Math.min(config.windowWidth, maxWidth)) : defaultWidth;
-        double height = hasHeight
-                ? Math.max(50, Math.min(config.windowHeight, maxHeight))
-                : Math.max(50, stage.getHeight());
-        stage.setWidth(width);
-        if (hasHeight)
-            stage.setHeight(height);
-
-        if (config.windowX != null && config.windowY != null
-                && Double.isFinite(config.windowX) && Double.isFinite(config.windowY)
-                && isWindowPositionVisible(config.windowX, config.windowY, width, height)) {
-            stage.setX(config.windowX);
-            stage.setY(config.windowY);
-        } else {
-            stage.centerOnScreen();
-        }
-    }
-
-    private boolean isWindowPositionVisible(double x, double y, double width, double height) {
-        for (Screen screen : Screen.getScreens()) {
-            Rectangle2D bounds = screen.getVisualBounds();
-            double visibleWidth = Math.min(x + width, bounds.getMaxX()) - Math.max(x, bounds.getMinX());
-            double visibleHeight = Math.min(y + height, bounds.getMaxY()) - Math.max(y, bounds.getMinY());
-            if (visibleWidth >= Math.min(120, width) && visibleHeight >= Math.min(40, height))
-                return true;
-        }
-        return false;
-    }
-
-    private void installWindowGeometryPersistence() {
-        geometrySaveDelay = new PauseTransition(Duration.millis(400));
-        geometrySaveDelay.setOnFinished(event -> saveWindowState());
-        stage.xProperty().addListener((observable, oldValue, newValue) -> scheduleWindowStateSave());
-        stage.yProperty().addListener((observable, oldValue, newValue) -> scheduleWindowStateSave());
-        stage.widthProperty().addListener((observable, oldValue, newValue) -> scheduleWindowStateSave());
-        stage.heightProperty().addListener((observable, oldValue, newValue) -> scheduleWindowStateSave());
-        stage.setOnCloseRequest(event -> {
-            geometrySaveDelay.stop();
-            saveWindowState();
-        });
-    }
-
-    private void scheduleWindowStateSave() {
-        if (geometrySaveDelay != null && stage != null && stage.isShowing())
-            geometrySaveDelay.playFromStart();
+        if (windowGeometry != null)
+            windowGeometry.resizeToContent();
     }
 
     private void saveWindowState() {
@@ -385,7 +330,7 @@ public class SimpleLauncherApp extends Application {
             } else {
                 rebuildBar();
             }
-            resizeBarWindow();
+            windowGeometry.resizeToContent();
         }
 
         try {
@@ -609,7 +554,7 @@ public class SimpleLauncherApp extends Application {
                 Entry source = draggedEntry != null
                         ? draggedEntry
                         : dragEntryFrom(db);
-                if (source != null && moveEntryToList(source, targetList))
+                if (source != null && bookmarkTree.moveToList(source, targetList))
                     ok = true;
             } else if (db.hasFiles()) {
                 addDroppedFiles(targetList, db.getFiles());
@@ -648,11 +593,11 @@ public class SimpleLauncherApp extends Application {
             if (source != null) {
                 double edge = n.getLayoutBounds().getWidth() * 0.25;
                 if (ev.getX() < edge) {
-                    ok = moveEntryBeforeOrAfter(source, folder, false);
+                    ok = bookmarkTree.moveBeforeOrAfter(source, folder, false);
                 } else if (ev.getX() > n.getLayoutBounds().getWidth() - edge) {
-                    ok = moveEntryBeforeOrAfter(source, folder, true);
+                    ok = bookmarkTree.moveBeforeOrAfter(source, folder, true);
                 } else {
-                    ok = moveEntryToList(source, folder.children);
+                    ok = bookmarkTree.moveToList(source, folder.children);
                 }
             } else if (db.hasFiles()) {
                 addDroppedFiles(folder.children, db.getFiles());
@@ -720,7 +665,7 @@ public class SimpleLauncherApp extends Application {
             if (title == null || title.isBlank())
                 return;
             Platform.runLater(() -> {
-                if (findParentList(entry) == null
+                if (bookmarkTree.findParentList(entry) == null
                         || !Objects.equals(entry.name, originalName)
                         || Objects.equals(entry.name, title))
                     return;
@@ -757,10 +702,10 @@ public class SimpleLauncherApp extends Application {
                     ? draggedEntry
                     : dragEntryFrom(db);
             boolean ok = false;
-            if (source != null && source != target && !isDescendant(source, target)) {
+            if (source != null && source != target && !bookmarkTree.isDescendant(source, target)) {
                 int targetIndex = parentList.indexOf(target);
                 if (targetIndex >= 0) {
-                    removeEntry(source);
+                    bookmarkTree.remove(source);
                     targetIndex = parentList.indexOf(target);
                     int insertIndex = ev.getX() < n.getLayoutBounds().getWidth() / 2
                             ? targetIndex
@@ -774,63 +719,6 @@ public class SimpleLauncherApp extends Application {
             if (ok)
                 changed();
         });
-    }
-
-    private boolean moveEntryToList(Entry source, List<Entry> targetList) {
-        if (source == null || targetList == null)
-            return false;
-        Entry owner = findListOwner(targetList);
-        if (owner == source || isDescendant(source, owner))
-            return false;
-        if (!removeEntry(source))
-            return false;
-        targetList.add(source);
-        return true;
-    }
-
-    private boolean removeEntry(Entry source) {
-        if (root.children.remove(source))
-            return true;
-        return removeEntry(root, source);
-    }
-
-    private boolean removeEntry(Entry parent, Entry source) {
-        if (parent.children.remove(source))
-            return true;
-        for (Entry child : parent.children) {
-            if (removeEntry(child, source))
-                return true;
-        }
-        return false;
-    }
-
-    private boolean isDescendant(Entry folder, Entry target) {
-        if (folder == target)
-            return true;
-        if (!folder.isFolder())
-            return false;
-        for (Entry child : folder.children) {
-            if (isDescendant(child, target))
-                return true;
-        }
-        return false;
-    }
-
-    private Entry findListOwner(List<Entry> targetList) {
-        if (root.children == targetList)
-            return root;
-        return findListOwner(root, targetList);
-    }
-
-    private Entry findListOwner(Entry parent, List<Entry> targetList) {
-        for (Entry child : parent.children) {
-            if (child.children == targetList)
-                return child;
-            Entry found = findListOwner(child, targetList);
-            if (found != null)
-                return found;
-        }
-        return null;
     }
 
     private void launch(Entry e) {
@@ -967,7 +855,8 @@ public class SimpleLauncherApp extends Application {
             alert("保存失敗: " + e.getMessage());
         }
         rebuildBar();
-        onModelChanged.run();
+        for (BookmarkManagerWindow managerWindow : managerWindows)
+            managerWindow.refresh();
     }
 
     private void saveTo(java.nio.file.Path p) throws Exception {
@@ -1076,247 +965,93 @@ public class SimpleLauncherApp extends Application {
         });
     }
 
-    // ---- 管理ダイアログ ----
     private void openManager() {
-        Stage st = new Stage();
-        st.initOwner(stage);
-        st.setTitle("管理");
-        TreeView<Entry> tv = new TreeView<>();
-        tv.setShowRoot(false);
-        tv.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
-        tv.setCellFactory(x -> new TreeCell<>() {
-            @Override
-            protected void updateItem(Entry e, boolean empty) {
-                super.updateItem(e, empty);
-                if (empty || e == null) {
-                    setText(null);
-                    setOnDragDetected(null);
-                    setOnDragOver(null);
-                    setOnDragDropped(null);
-                    return;
-                }
-                setText(e.isFolder() ? "\uD83D\uDCC1 " + e.name : e.name + "   [" + e.target + "]");
-                installBookmarkDrag(this, e);
-                installManagerDrop(this, tv, e);
-            }
-        });
-        Runnable refresh = () -> tv.setRoot(buildTree(root));
-        refresh.run();
-        onModelChanged = refresh;
-        st.setOnHidden(ev -> {
-            themeScenes.remove(st.getScene());
-            onModelChanged = () -> {
-            };
-        });
-
-        Button bNew = new Button("新規フォルダ");
-        bNew.setOnAction(a -> {
-            TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-            newFolder(s != null && s.getValue().isFolder() ? s.getValue().children : root.children);
-        });
-        Button bRen = new Button("名前変更");
-        bRen.setOnAction(a -> {
-            TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-            if (s != null)
-                renameEntry(s.getValue());
-        });
-        Button bTarget = new Button("パス/URL変更…");
-        bTarget.setDisable(true);
-        bTarget.setOnAction(a -> {
-            TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-            if (s != null)
-                editTarget(s.getValue());
-        });
-        tv.getSelectionModel().selectedItemProperty().addListener((observable, oldItem, newItem) ->
-                bTarget.setDisable(newItem == null
-                        || (!Entry.FILE.equals(newItem.getValue().type) && !Entry.URL.equals(newItem.getValue().type))));
-        Button bDel = new Button("削除");
-        bDel.setOnAction(a -> {
-            java.util.List<TreeItem<Entry>> selected = new ArrayList<>(tv.getSelectionModel().getSelectedItems());
-            if (selected.isEmpty())
-                return;
-            java.util.List<Entry> toRemove = new ArrayList<>();
-            for (TreeItem<Entry> item : selected) {
-                Entry entry = item.getValue();
-                boolean containedBySelectedFolder = false;
-                for (TreeItem<Entry> possibleParent : selected) {
-                    Entry parentEntry = possibleParent.getValue();
-                    if (parentEntry != entry && parentEntry.isFolder()
-                            && isDescendant(parentEntry, entry)) {
-                        containedBySelectedFolder = true;
-                        break;
+        BookmarkManagerWindow managerWindow = new BookmarkManagerWindow(root, bookmarkTree, stage,
+                new BookmarkManagerWindow.Actions() {
+                    @Override
+                    public void changed() {
+                        SimpleLauncherApp.this.changed();
                     }
-                }
-                if (!containedBySelectedFolder)
-                    toRemove.add(entry);
-            }
-            for (Entry entry : toRemove)
-                removeEntry(entry);
-            changed();
-        });
-        Button bUp = new Button("上へ");
-        bUp.setOnAction(a -> move(tv, -1));
-        Button bDown = new Button("下へ");
-        bDown.setOnAction(a -> move(tv, 1));
-        Button bMove = new Button("フォルダへ移動…");
-        bMove.setOnAction(a -> moveToFolder(tv));
-        Button bExp = new Button("JSON書き出し…");
-        bExp.setOnAction(a -> {
-            FileChooser fc = new FileChooser();
-            fc.setInitialFileName("config.json");
-            File f = fc.showSaveDialog(st);
-            if (f != null)
-                try {
-                    saveTo(f.toPath());
-                } catch (Exception e) {
-                    alert(e.getMessage());
-                }
-        });
-        Button bImp = new Button("JSON読み込み…");
-        bImp.setOnAction(a -> {
-            File f = new FileChooser().showOpenDialog(st);
-            if (f == null)
-                return;
-            try {
-                root.children = Config.load(f.toPath()).items;
-                changed();
-                installBarDrop();
-            } catch (Exception e) {
-                alert("読み込み失敗: " + e.getMessage());
-            }
-        });
 
-        HBox row1 = new HBox(6, bNew, bRen, bTarget, bDel, bUp, bDown, bMove);
-        HBox row2 = new HBox(6, bExp, bImp);
-        VBox box = new VBox(8, row1, tv, row2);
-        box.setPadding(new javafx.geometry.Insets(10));
-        VBox.setVgrow(tv, Priority.ALWAYS);
-        Scene managerScene = new Scene(box, 680, 460);
-        managerScene.getStylesheets().add(stylesheetUrl());
-        st.setScene(managerScene);
-        registerThemeScene(managerScene);
-        st.show();
-        applyNativeTitleBarTheme(st, darkTheme);
+                    @Override
+                    public void newFolder(List<Entry> parent) {
+                        SimpleLauncherApp.this.newFolder(parent);
+                    }
+
+                    @Override
+                    public void renameEntry(Entry entry) {
+                        SimpleLauncherApp.this.renameEntry(entry);
+                    }
+
+                    @Override
+                    public void editTarget(Entry entry) {
+                        SimpleLauncherApp.this.editTarget(entry);
+                    }
+
+                    @Override
+                    public void installBookmarkDrag(Node node, Entry entry) {
+                        SimpleLauncherApp.this.installBookmarkDrag(node, entry);
+                    }
+
+                    @Override
+                    public Entry draggedEntry() {
+                        return SimpleLauncherApp.this.draggedEntry;
+                    }
+
+                    @Override
+                    public Entry dragEntryFrom(Dragboard dragboard) {
+                        return SimpleLauncherApp.this.dragEntryFrom(dragboard);
+                    }
+
+                    @Override
+                    public void saveTo(java.nio.file.Path path) throws Exception {
+                        SimpleLauncherApp.this.saveTo(path);
+                    }
+
+                    @Override
+                    public void replaceEntries(List<Entry> entries) {
+                        root.children = entries;
+                        installBarDrop();
+                        SimpleLauncherApp.this.changed();
+                    }
+
+                    @Override
+                    public void alert(String message) {
+                        SimpleLauncherApp.this.alert(message);
+                    }
+
+                    @Override
+                    public void keepDialogOnTop(Dialog<?> dialog) {
+                        SimpleLauncherApp.this.keepDialogOnTop(dialog);
+                    }
+
+                    @Override
+                    public String stylesheetUrl() {
+                        return SimpleLauncherApp.this.stylesheetUrl();
+                    }
+
+                    @Override
+                    public void registerThemeScene(Scene scene) {
+                        SimpleLauncherApp.this.registerThemeScene(scene);
+                    }
+
+                    @Override
+                    public void managerClosed(Scene scene) {
+                        themeScenes.remove(scene);
+                        managerWindows.removeIf(window -> window.scene() == scene);
+                    }
+
+                    @Override
+                    public void applyNativeTitleBarTheme(Stage managerStage) {
+                        SimpleLauncherApp.this.applyNativeTitleBarTheme(managerStage, darkTheme);
+                    }
+                });
+        managerWindows.add(managerWindow);
+        managerWindow.show();
     }
 
     private void installBarDrop() {
         installDrop(bar, root.children);
-    }
-
-    private TreeItem<Entry> buildTree(Entry e) {
-        TreeItem<Entry> t = new TreeItem<>(e);
-        t.setExpanded(true);
-        for (Entry c : e.children)
-            t.getChildren().add(buildTree(c));
-        return t;
-    }
-
-    private void installManagerDrop(TreeCell<Entry> cell, TreeView<Entry> tv, Entry target) {
-        cell.setOnDragOver(ev -> {
-            if (ev.getDragboard().hasContent(ENTRY_DRAG_FORMAT))
-                ev.acceptTransferModes(TransferMode.MOVE);
-            ev.consume();
-        });
-        cell.setOnDragDropped(ev -> {
-            Dragboard db = ev.getDragboard();
-            Entry source = draggedEntry != null
-                    ? draggedEntry
-                    : dragEntryFrom(db);
-            boolean ok = false;
-            if (source != null && source != target) {
-                if (target.isFolder()) {
-                    if (ev.getY() < cell.getHeight() * 0.25) {
-                        ok = moveEntryBeforeOrAfter(source, target, false);
-                    } else if (ev.getY() > cell.getHeight() * 0.75) {
-                        ok = moveEntryBeforeOrAfter(source, target, true);
-                    } else {
-                        ok = moveEntryToList(source, target.children);
-                    }
-                } else {
-                    ok = moveEntryBeforeOrAfter(source, target, ev.getY() >= cell.getHeight() / 2);
-                }
-            }
-            ev.setDropCompleted(ok);
-            ev.consume();
-            if (ok)
-                changed();
-        });
-    }
-
-    private boolean moveEntryBeforeOrAfter(Entry source, Entry target, boolean after) {
-        if (isDescendant(source, target))
-            return false;
-        List<Entry> targetList = findParentList(target);
-        if (targetList == null)
-            return false;
-        if (!removeEntry(source))
-            return false;
-        int targetIndex = targetList.indexOf(target);
-        if (targetIndex < 0)
-            return false;
-        targetList.add(targetIndex + (after ? 1 : 0), source);
-        return true;
-    }
-
-    private List<Entry> findParentList(Entry target) {
-        if (root.children.contains(target))
-            return root.children;
-        return findParentList(root, target);
-    }
-
-    private List<Entry> findParentList(Entry parent, Entry target) {
-        for (Entry child : parent.children) {
-            if (child.children.contains(target))
-                return child.children;
-            List<Entry> found = findParentList(child, target);
-            if (found != null)
-                return found;
-        }
-        return null;
-    }
-
-    private List<Entry> parentList(TreeItem<Entry> s) {
-        return s.getParent().getValue().children;
-    }
-
-    private void move(TreeView<Entry> tv, int delta) {
-        TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-        if (s == null)
-            return;
-        List<Entry> list = parentList(s);
-        int i = list.indexOf(s.getValue()), j = i + delta;
-        if (j < 0 || j >= list.size())
-            return;
-        Collections.swap(list, i, j);
-        changed();
-    }
-
-    private void moveToFolder(TreeView<Entry> tv) {
-        TreeItem<Entry> s = tv.getSelectionModel().getSelectedItem();
-        if (s == null)
-            return;
-        Map<String, List<Entry>> dest = new LinkedHashMap<>();
-        dest.put("(トップ)", root.children);
-        collectFolders(root, "", dest, s.getValue());
-        ChoiceDialog<String> d = new ChoiceDialog<>("(トップ)", dest.keySet());
-        d.setHeaderText("移動先");
-        keepDialogOnTop(d);
-        d.showAndWait().ifPresent(k -> {
-            List<Entry> to = dest.get(k);
-            parentList(s).remove(s.getValue());
-            to.add(s.getValue());
-            changed();
-        });
-    }
-
-    private void collectFolders(Entry e, String prefix, Map<String, List<Entry>> out, Entry exclude) {
-        for (Entry c : e.children) {
-            if (!c.isFolder() || c == exclude)
-                continue;
-            String path = prefix + "/" + c.name;
-            out.put(path, c.children);
-            collectFolders(c, path, out, exclude);
-        }
     }
 
     /**
