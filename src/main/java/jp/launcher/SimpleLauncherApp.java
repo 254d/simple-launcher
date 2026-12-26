@@ -31,9 +31,11 @@ import javax.swing.filechooser.FileSystemView;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
+import com.sun.jna.platform.win32.Kernel32;
 import com.sun.jna.platform.win32.User32;
 import com.sun.jna.platform.win32.WinDef.HWND;
 import com.sun.jna.platform.win32.WinUser;
+import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import com.sun.jna.win32.W32APIOptions;
 
@@ -187,7 +189,7 @@ public class SimpleLauncherApp extends Application {
         refreshTheme();
         rebuildBar();
         stage.show();
-        Platform.runLater(() -> hideFromTaskbar(stage));
+        hideFromTaskbarWhenReady(stage, 0);
         applyNativeTitleBarTheme(stage, darkTheme);
         Platform.runLater(windowGeometry::resizeToContent);
         windowGeometry.installPersistence();
@@ -281,9 +283,8 @@ public class SimpleLauncherApp extends Application {
                 || !nativeStage.isShowing())
             return;
 
-        HWND hwnd = User32.INSTANCE.FindWindow(null, nativeStage.getTitle());
+        HWND hwnd = findWindowForCurrentProcess(nativeStage.getTitle());
         if (hwnd == null) {
-            System.err.println("Could not find window handle for taskbar style: " + nativeStage.getTitle());
             return;
         }
 
@@ -300,6 +301,51 @@ public class SimpleLauncherApp extends Application {
             System.err.println("Could not apply taskbar-hidden window style (extended style: 0x"
                     + Integer.toHexString(actualStyle) + ")");
         }
+    }
+
+    private void hideFromTaskbarWhenReady(Stage nativeStage, int attempt) {
+        if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows"))
+            return;
+
+        Platform.runLater(() -> {
+            if (!nativeStage.isShowing())
+                return;
+
+            HWND hwnd = findWindowForCurrentProcess(nativeStage.getTitle());
+            if (hwnd == null) {
+                if (attempt < 10)
+                    hideFromTaskbarWhenReady(nativeStage, attempt + 1);
+                return;
+            }
+
+            hideFromTaskbar(nativeStage);
+            int style = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE);
+            if (((style & WS_EX_TOOLWINDOW) == 0 || (style & WS_EX_APPWINDOW) != 0) && attempt < 10)
+                hideFromTaskbarWhenReady(nativeStage, attempt + 1);
+        });
+    }
+
+    private HWND findWindowForCurrentProcess(String title) {
+        int processId = Kernel32.INSTANCE.GetCurrentProcessId();
+        final HWND[] match = new HWND[1];
+
+        User32.INSTANCE.EnumWindows((hwnd, data) -> {
+            IntByReference windowProcessId = new IntByReference();
+            User32.INSTANCE.GetWindowThreadProcessId(hwnd, windowProcessId);
+            if (windowProcessId.getValue() != processId)
+                return true;
+
+            char[] windowTitle = new char[1024];
+            if (User32.INSTANCE.GetWindowText(hwnd, windowTitle, windowTitle.length) <= 0)
+                return true;
+
+            if (title.equals(Native.toString(windowTitle))) {
+                match[0] = hwnd;
+                return false;
+            }
+            return true;
+        }, null);
+        return match[0];
     }
 
     private interface DwmApi extends StdCallLibrary {
@@ -1023,6 +1069,7 @@ public class SimpleLauncherApp extends Application {
                 dialogStage.toFront();
                 dialogStage.requestFocus();
                 applyNativeTitleBarTheme(dialogStage, darkTheme);
+                hideFromTaskbarWhenReady(dialogStage, 0);
             }
         });
         dialog.setOnHidden(event -> {
@@ -1111,6 +1158,11 @@ public class SimpleLauncherApp extends Application {
                     @Override
                     public void applyNativeTitleBarTheme(Stage managerStage) {
                         SimpleLauncherApp.this.applyNativeTitleBarTheme(managerStage, darkTheme);
+                    }
+
+                    @Override
+                    public void hideFromTaskbar(Stage managerStage) {
+                        SimpleLauncherApp.this.hideFromTaskbarWhenReady(managerStage, 0);
                     }
                 });
         managerWindows.add(managerWindow);

@@ -57,6 +57,8 @@ final class BookmarkManagerWindow {
         void managerClosed(Scene scene);
 
         void applyNativeTitleBarTheme(Stage stage);
+
+        void hideFromTaskbar(Stage stage);
     }
 
     private final Entry root;
@@ -105,6 +107,7 @@ final class BookmarkManagerWindow {
     void show() {
         stage.show();
         actions.applyNativeTitleBarTheme(stage);
+        actions.hideFromTaskbar(stage);
     }
 
     Scene scene() {
